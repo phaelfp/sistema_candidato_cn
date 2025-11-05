@@ -349,9 +349,9 @@ class SistemaCandidatos:
                 print(f"  ... e mais {len(nao_encontrados) - 10}")
     
     def etapa5_processar_vd(self, caminho_pdf: str):
-        """Etapa 4: Processa PDF de inscrições para campo VD"""
+        """Etapa 5: Processa PDF de inscrições para campo VD"""
         print("\n" + "="*60)
-        print("ETAPA 4: Processando VD (Verificação de documentos)")
+        print("ETAPA 5: Processando VD (Verificação de documentos)")
         print("="*60)
         
         texto = self.extrair_texto_pdf(caminho_pdf)
@@ -385,13 +385,20 @@ class SistemaCandidatos:
         print("="*60)
         
         cursor = self.conn.cursor()
+
+        cursor.execute('''
+            SELECT CASE WHEN COUNT(1)>0 THEN 1 ELSE 0 END as VD
+            FROM candidatos
+        ''')
+        vd = cursor.fetchall()
         
         # Aba Geral
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, ph, 
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
+            WHERE vd = {vd[0][0]}
             ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_geral = cursor.fetchall()
@@ -404,12 +411,12 @@ class SistemaCandidatos:
         vagas_geral = cursor.fetchall()
         
         # Aba Masculino
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, ph, 
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            WHERE sexo = 'M'
+            WHERE sexo = 'M' AND vd = {vd[0][0]}
             ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_masculino = cursor.fetchall()
@@ -423,12 +430,12 @@ class SistemaCandidatos:
         vagas_masculino = cursor.fetchall()
         
         # Aba Feminino
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, ph, 
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            WHERE sexo = 'F'
+            WHERE sexo = 'F' AND vd = {vd[0][0]}
             ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_feminino = cursor.fetchall()
@@ -512,14 +519,20 @@ class SistemaCandidatos:
         print("="*60)
         
         cursor = self.conn.cursor()
+
+        cursor.execute('''
+            SELECT CASE WHEN COUNT(1)>0 THEN 1 ELSE 0 END as VD
+            FROM candidatos
+        ''')
+        vd = cursor.fetchall()
         
         # Aba Geral
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, rd, me, ph,
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            WHERE rd <> 0
+            WHERE rd <> 0 AND vd = {vd[0][0]}
             ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_geral = cursor.fetchall()
@@ -532,12 +545,12 @@ class SistemaCandidatos:
         vagas_geral = cursor.fetchall()
         
         # Aba Masculino
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, rd, me, ph,
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            WHERE sexo = 'M' AND rd <> 0
+            WHERE sexo = 'M' AND rd <> 0 AND vd = {vd[0][0]}
             ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_masculino = cursor.fetchall()
@@ -551,12 +564,12 @@ class SistemaCandidatos:
         vagas_masculino = cursor.fetchall()
         
         # Aba Feminino
-        cursor.execute('''
+        cursor.execute(f'''
             SELECT inscricao, nome, mat, ing, port, eso, cie, orel, mo, rd, me, ph,
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            WHERE sexo = 'F' AND rd <> 0
+            WHERE sexo = 'F' AND rd <> 0 AND vd = {vd[0][0]}
             ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_feminino = cursor.fetchall()
@@ -638,6 +651,13 @@ class SistemaCandidatos:
 
     def pega_candidatos(self, sexo):
         cursor = self.conn.cursor()
+
+        cursor.execute('''
+            SELECT CASE WHEN COUNT(1)>0 THEN 1 ELSE 0 END as VD
+            FROM candidatos
+        ''')
+        vd = cursor.fetchall()
+
         query_limites = f"""
         SELECT (vagas - reservadas), reservadas
         FROM vagas
@@ -659,29 +679,25 @@ class SistemaCandidatos:
             limite_reservada = 0
         query_candidatos_selecionados = f"""
         WITH VencedoresAmpla AS (
-            -- 1. Identifica os candidatos que entrariam pela Ampla Concorrência (TOP {limite_ampla})
             SELECT
                 inscricao
             FROM candidatos
-            WHERE sexo = '{sexo}' AND rd <> 0 AND vd = 1
+            WHERE sexo = '{sexo}' AND rd <> 0 AND vd = {vd[0][0]}
             ORDER BY me DESC, (mat + ing) DESC, (port + eso + cie) DESC
             LIMIT {limite_ampla}
         ),
         SelecionadosAmpla AS (
-            -- 2. Seleciona os dados completos dos vencedores da Ampla
             SELECT
                 c.inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me
             FROM candidatos c
             JOIN VencedoresAmpla va ON c.inscricao = va.inscricao
         ),
         CandidatosReservadosElegiveis AS (
-            -- 3. Lista todos os candidatos elegíveis para a reserva (PH=1) que NÃO entraram pela Ampla
             SELECT
                 inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me
             FROM candidatos
             WHERE
-                sexo = '{sexo}' AND rd <> 0 AND PH = 1 AND vd = 1
-                -- EXCLUI quem já ganhou uma vaga pela Ampla Concorrência
+                sexo = '{sexo}' AND rd <> 0 AND PH = 1 AND vd = {vd[0][0]}
                 AND inscricao NOT IN (SELECT inscricao FROM VencedoresAmpla)
         ),
         SelecionadosReservada AS (
@@ -692,9 +708,8 @@ class SistemaCandidatos:
             ORDER BY me DESC, (mat + ing) DESC, (port + eso + cie) DESC
             LIMIT {limite_reservada}
         )
-        -- 5. Combina as duas listas de selecionados FINAIS
         SELECT inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me FROM SelecionadosAmpla
-        UNION ALL -- Use UNION ALL agora, pois as listas são EXCLUDENTES por definição
+        UNION ALL
         SELECT inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me FROM SelecionadosReservada
         ORDER BY inscricao;
         """
@@ -703,11 +718,12 @@ class SistemaCandidatos:
         # Cria uma lista de inscrições dos selecionados para exclusão na próxima query
         inscricoes_selecionadas = [row[0] for row in candidatos_selecionados]
         # Formata a lista para ser usada na cláusula NOT IN do SQL
-        inscricoes_str = ','.join(map(str, inscricoes_selecionadas))
+        inscricoes_str = "','".join(map(str, inscricoes_selecionadas))
         if not inscricoes_str:
-            inscricoes_str = 'NULL' # Prevenção para caso não haja selecionados
+            inscricoes_str = 'NULL'
+        else:
+            inscricoes_str = f"'{inscricoes_str}'"
         query_reserva = f"""
-        -- Pega todos os outros candidatos que satisfazem o critério 'rd <> 0'
         SELECT
             inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me,
             (mat + ing) AS soma_mat_ing,
@@ -715,8 +731,7 @@ class SistemaCandidatos:
         FROM candidatos
         WHERE
             sexo = '{sexo}'
-            AND rd <> 0 AND vd = 1
-            -- Exclui aqueles que já foram selecionados nas listas de ampla ou reservada
+            AND rd <> 0 AND vd = {vd[0][0]}
             AND inscricao NOT IN ({inscricoes_str})
         ORDER BY me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC;
         """
@@ -790,7 +805,6 @@ class SistemaCandidatos:
         print(f"✓ Planilha Excel gerada: {caminho_saida}")
         print(f"  - Aba Masculino: {len(dados_masculino)} candidatos")
         print(f"  - Aba Feminino: {len(dados_feminino)} candidatos")
-        
 
     def visualizar_dados(self):
         """Visualiza resumo dos dados no banco"""
