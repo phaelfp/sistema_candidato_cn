@@ -33,7 +33,8 @@ class SistemaCandidatos:
                 he INTEGER DEFAULT 0,
                 ph INTEGER DEFAULT 0,
                 rd REAL DEFAULT 0,
-                me REAL DEFAULT 0
+                me REAL DEFAULT 0,
+                vd INTEGER DEFAULT 0
             )
         ''')
         
@@ -347,6 +348,36 @@ class SistemaCandidatos:
             if len(nao_encontrados) > 10:
                 print(f"  ... e mais {len(nao_encontrados) - 10}")
     
+    def etapa5_processar_vd(self, caminho_pdf: str):
+        """Etapa 4: Processa PDF de inscrições para campo VD"""
+        print("\n" + "="*60)
+        print("ETAPA 4: Processando VD (Verificação de documentos)")
+        print("="*60)
+        
+        texto = self.extrair_texto_pdf(caminho_pdf)
+        inscricoes = self.extrair_inscricoes_pdf(texto)
+        
+        cursor = self.conn.cursor()
+        count = 0
+        nao_encontrados = []
+        
+        for inscricao in inscricoes:
+            cursor.execute('SELECT inscricao FROM candidatos WHERE inscricao = ?', (inscricao,))
+            if cursor.fetchone():
+                cursor.execute('UPDATE candidatos SET vd = 1 WHERE inscricao = ?', (inscricao,))
+                count += 1
+            else:
+                nao_encontrados.append(inscricao)
+        
+        self.conn.commit()
+        print(f"✓ {count} candidatos marcados com VD=1")
+        if nao_encontrados:
+            print(f"⚠ {len(nao_encontrados)} inscrições não encontradas no banco:")
+            for insc in nao_encontrados[:10]:  # Mostra apenas os 10 primeiros
+                print(f"  - {insc}")
+            if len(nao_encontrados) > 10:
+                print(f"  ... e mais {len(nao_encontrados) - 10}")
+
     def etapa5_gerar_planilha(self, caminho_saida: str = 'classificacao_candidatos.xlsx'):
         """Etapa 5: Gera planilha Excel com classificação"""
         print("\n" + "="*60)
@@ -361,7 +392,7 @@ class SistemaCandidatos:
                    (mat + ing) as soma_mat_ing,
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
-            ORDER BY mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_geral = cursor.fetchall()
 
@@ -379,7 +410,7 @@ class SistemaCandidatos:
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
             WHERE sexo = 'M'
-            ORDER BY mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_masculino = cursor.fetchall()
 
@@ -398,7 +429,7 @@ class SistemaCandidatos:
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
             WHERE sexo = 'F'
-            ORDER BY mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, mo DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_feminino = cursor.fetchall()
 
@@ -489,7 +520,7 @@ class SistemaCandidatos:
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
             WHERE rd <> 0
-            ORDER BY me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_geral = cursor.fetchall()
 
@@ -507,7 +538,7 @@ class SistemaCandidatos:
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
             WHERE sexo = 'M' AND rd <> 0
-            ORDER BY me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_masculino = cursor.fetchall()
 
@@ -526,7 +557,7 @@ class SistemaCandidatos:
                    (port + eso + cie) as soma_port_eso_cie
             FROM candidatos
             WHERE sexo = 'F' AND rd <> 0
-            ORDER BY me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
+            ORDER BY vd DESC, me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC
         ''')
         dados_feminino = cursor.fetchall()
 
@@ -632,7 +663,7 @@ class SistemaCandidatos:
             SELECT
                 inscricao
             FROM candidatos
-            WHERE sexo = '{sexo}' AND rd <> 0
+            WHERE sexo = '{sexo}' AND rd <> 0 AND vd = 1
             ORDER BY me DESC, (mat + ing) DESC, (port + eso + cie) DESC
             LIMIT {limite_ampla}
         ),
@@ -649,7 +680,7 @@ class SistemaCandidatos:
                 inscricao, orel, nome, mat, ing, port, eso, cie, mo, rd, me
             FROM candidatos
             WHERE
-                sexo = '{sexo}' AND rd <> 0 AND PH = 1
+                sexo = '{sexo}' AND rd <> 0 AND PH = 1 AND vd = 1
                 -- EXCLUI quem já ganhou uma vaga pela Ampla Concorrência
                 AND inscricao NOT IN (SELECT inscricao FROM VencedoresAmpla)
         ),
@@ -683,8 +714,8 @@ class SistemaCandidatos:
             (port + eso + cie) AS soma_port_eso_cie
         FROM candidatos
         WHERE
-            sexo = 'M'
-            AND rd <> 0
+            sexo = '{sexo}'
+            AND rd <> 0 AND vd = 1
             -- Exclui aqueles que já foram selecionados nas listas de ampla ou reservada
             AND inscricao NOT IN ({inscricoes_str})
         ORDER BY me DESC, soma_mat_ing DESC, soma_port_eso_cie DESC;
@@ -788,6 +819,10 @@ class SistemaCandidatos:
         # Com redação
         cursor.execute('SELECT COUNT(*) FROM candidatos WHERE rd > 0')
         com_red = cursor.fetchone()[0]
+
+        # Com redação
+        cursor.execute('SELECT COUNT(*) FROM candidatos WHERE vd = 1')
+        com_vd = cursor.fetchone()[0]
         
         print(f"Total de candidatos: {total}")
         print(f"\nPor sexo:")
@@ -796,6 +831,7 @@ class SistemaCandidatos:
         print(f"\nCandidatos com HE=1: {com_he}")
         print(f"Candidatos com PH=1: {com_ph}")
         print(f"Candidatos com nota de redação: {com_red}")
+        print(f"Candidatos aptos na verificação de documentação: {com_vd}")
         print("="*60)
     
     def fechar(self):
@@ -817,7 +853,8 @@ def menu():
     print("6 - Gerar Planilha Excel ME (Etapa 6)")
     print("7 - Gerar Planilha Excel Resultado")
     print("8 - Visualizar Dados do Banco")
-    print("9 - Configurar vagas")
+    print("9 - Processar Resultado VD")
+    print("V - Configurar vagas")
     print("C - Limpar Banco de Dados (ATENÇÃO: Remove todos os dados!)")
     print("0 - Sair")
     print("="*60)
@@ -885,6 +922,13 @@ def main():
                 sistema.visualizar_dados()
             
             elif opcao == '9':
+                caminho = input("\nDigite o caminho do PDF de redação: ").strip()
+                if os.path.exists(caminho):
+                    sistema.etapa5_processar_vd(caminho)
+                else:
+                    print("❌ Arquivo não encontrado!")
+
+            elif opcao == 'V':
                 sistema.vagas()
             
             elif opcao == 'C':
